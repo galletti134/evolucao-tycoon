@@ -551,7 +551,7 @@ function doBuy(id,w='h'){
  if(SLOTS[id].k==='evo'){evolve();return true}
  S.owned.push(id);build(id,true);refreshPads();persist();sendState();return true}
 function doExt(k,w='h'){const X=EXT.find(x=>x.k===k);if(!X||S.ext[k]||wGet(w)<X.c)return false;wAdd(w,-X.c);S.ext[k]=1;buildExt(k,true);refreshPads();persist();sendState();return true}
-function evolve(){if(S.era<4)S.era++;else{S.era=0;S.reb++}S.owned=[];S.cash=0;S.pending=0;S.gw={};S.gpend=0;persist();evoFx();rebuildAll();sendState()}
+function evolve(){if(S.era<4)S.era++;else{S.era=0;S.reb++}S.owned=[];S.cash=0;S.pending=0;S.gw={};S.gpend=0;S.night=0;persist();evoFx();rebuildAll();sendState()}
 function evoFx(){const f=$('flash');f.style.transition='none';f.style.opacity=.9;requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.transition='opacity 1.4s';f.style.opacity=0}));
  msg(S.era===0?`Renascimento ${S.reb}! Bônus +${S.reb*50}%`:ERAS[S.era].n+'!',3);[392,523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.25,'triangle',.06),i*130))}
 function doCollect(w='h'){const v=w==='g'?S.gpend:S.pending;if(v<1)return 0;wAdd(w,v);if(w==='g')S.gpend=0;else S.pending=0;persist();sendState();return v}
@@ -580,15 +580,21 @@ function doHit(){
  if(hit){beep(520,.05,'square',.04);shake=Math.max(shake,.1)}}
 function hurtMe(raw){if(P.dead||P.inv>0||!me)return;const d=Math.max(1,Math.round(raw*(1-ARMORS[PL.armor].d)));P.hp-=d;P.inv=.35;P.lastHurt=clock.elapsedTime;
  num(v4.copy(me.root.position).setY(2.8),'-'+d,'bad');beep(90,.15,'sawtooth',.06);shake=Math.max(shake,.2);const h=$('hurt');h.style.opacity=.7;setTimeout(()=>h.style.opacity=0,200);
- if(P.hp<=0){P.hp=0;P.dead=true;P.deadT=4;msg('Você caiu! Voltando…',3)}}
+ if(P.hp<=0){P.hp=0;P.dead=true;if(partnerHere()){P.deadT=30;msg('Você caiu! Seu parceiro pode te reviver',3)}else{P.deadT=4;msg('Você caiu! Voltando…',3)}}}
+const partnerHere=()=>!!(conn&&conn.open&&other);
+function revived(){if(!P.dead||!me)return;P.dead=false;P.hp=Math.round(maxHp()/2);P.inv=2;P.lastHurt=clock.elapsedTime;me.body.rotation.x=0;me.body.position.y=1;msg('Você foi revivido!',2);[523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.15,'triangle',.05),i*90))}
+let revT=0,revLb=null,downMsg=false;
 function respawn(){P.dead=false;P.hp=maxHp();P.inv=2;me.root.position.set(SPAWN[0]+(role==='guest'?1.5:-1.5),0,SPAWN[1]);P.y=0;P.vy=0;me.body.rotation.x=0;me.body.position.y=1}
 
 /* ================= INIMIGOS ================= */
 const enemies=[];let eid=0,spawnT=0,wasNight=false;
 const gEn={};
 function forEachEnemy(fn){if(role==='guest'){for(const k in gEn){const g=gEn[k];if(g.st!==2)fn({id:+k,x:g.vis.root.position.x,z:g.vis.root.position.z,k:g.k})}}else enemies.forEach(e=>{if(e.st!=='dead'&&e.st!=='flee')fn(e)})}
-function spawnEnemy(){const E=ERAS[S.era].enemy,k=E.k,vis=makeEnemyVis(k),hpm=(1+S.night*.04)*(1+S.reb*.5);
- const e={id:++eid,k,vis,bar:makeBar(),x:(R()-.5)*24,z:27+R()*3,a:Math.PI,hp:E.hp*hpm,max:E.hp*hpm,dmg:E.dmg*(1+S.reb*.3),spd:E.spd,st:'chase',t:0,kx:0,kz:0,pulse:0,mv:false};
+const nk=()=>Math.max(0,S.night-1);
+const nightCap=()=>Math.min(12,3+S.era+Math.floor(nk()/2));
+const nightGap=()=>Math.max(1.1,(3.6-S.era*.35)*.94**nk());
+function spawnEnemy(){const E=ERAS[S.era].enemy,k=E.k,vis=makeEnemyVis(k),hpm=(1+nk()*.12)*(1+S.reb*.5);
+ const e={id:++eid,k,vis,bar:makeBar(),x:(R()-.5)*24,z:27+R()*3,a:Math.PI,hp:E.hp*hpm,max:E.hp*hpm,dmg:E.dmg*(1+nk()*.06)*(1+S.reb*.3),spd:E.spd*Math.min(1.35,1+nk()*.03),st:'chase',t:0,kx:0,kz:0,pulse:0,mv:false};
  vis.root.position.set(e.x,0,e.z);enemies.push(e)}
 function hitEnemy(e,dd,nx,nz,w='h'){if(e.st==='dead')return;e.hp-=dd;e.kx=nx*6;e.kz=nz*6;e.pulse=.15;if(e.hp<=0)killEnemy(e,w)}
 function killEnemy(e,w='h'){e.st='dead';e.t=1.3;const v=Math.round(10*valMul()*(1+S.era*.2));wAdd(w,v);persist();
@@ -596,7 +602,7 @@ function killEnemy(e,w='h'){e.st='dead';e.t=1.3;const v=Math.round(10*valMul()*(
 function removeEnemy(e){scene.remove(e.vis.root);scene.remove(e.bar.g)}
 function hostEnemies(dt,T){
  const night=isNight();
- if(night){spawnT-=dt;const alive=enemies.filter(e=>e.st!=='dead'&&e.st!=='flee').length;if(spawnT<=0&&alive<5+S.era){spawnT=Math.max(1.6,3.6-S.era*.35);spawnEnemy()}}
+ if(night){spawnT-=dt;const alive=enemies.filter(e=>e.st!=='dead'&&e.st!=='flee').length;if(spawnT<=0&&alive<nightCap()){spawnT=nightGap();spawnEnemy()}}
  const targets=[];if(me&&!P.dead)targets.push({w:'me',x:me.root.position.x,z:me.root.position.z});if(other&&!other.dead)targets.push({w:'other',x:other.root.position.x,z:other.root.position.z});
  for(let i=enemies.length-1;i>=0;i--){const e=enemies[i];
   if(e.st==='dead'){e.t-=dt;animEnemy(e.vis,{dead:1},dt,T);e.bar.g.visible=false;if(e.t<=0){removeEnemy(e);enemies.splice(i,1)}continue}
@@ -694,6 +700,7 @@ function wire(c,onOk){
    if(d.t==='got'){num(v3.copy(me.root.position).setY(2.8),'+'+fmt(d.v),'g');beep(880,.12,'square',.04)}
    if(d.t==='spent'){const cb=waiting[d.rid];if(cb){delete waiting[d.rid];cb(!!d.ok)}}
    if(d.t==='hurt')hurtMe(+d.dmg||0);
+   if(d.t==='rev')revived();
    if(d.t==='kill'){if(d.mine)num(v3.set(+d.x||0,2.4,+d.z||0),'+'+fmt(+d.v||0),'g');beep(110,.15,'square',.05)}
   }});
  c.on('close',()=>{if(role==='host'){msg((otherName||'Jogador 2')+' saiu',2.5);if(S.gpend){wAdd('g',S.gpend);S.gpend=0;persist()}removeOther();conn=null;otherName='';updRoom()}else if(role==='guest'){leave(false);showMenu('A conexão com o anfitrião caiu.')}})}
@@ -816,14 +823,14 @@ function updateSky(tp){
 /* ================= LOOP ================= */
 const clock=new THREE.Clock();let onPad=new Set(),shake=0,padT=0,sky=0;
 function lerpA(a,b,t){let d=b-a;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return a+d*t}
-function fmtClock(){const c=S.clock%CYC,n=c>=DAY,left=n?CYC-c:DAY-c;return (n?'☾ Noite · amanhece em ':'☀ Dia · noite em ')+Math.floor(left/60)+':'+String(Math.floor(left%60)).padStart(2,'0')}
+function fmtClock(){const c=S.clock%CYC,n=c>=DAY,left=n?CYC-c:DAY-c;return (n?'☾ Noite '+Math.max(1,S.night)+' · amanhece em ':'☀ Dia · noite em ')+Math.floor(left/60)+':'+String(Math.floor(left%60)).padStart(2,'0')}
 function tick(){
  requestAnimationFrame(tick);
  const dt=Math.min(clock.getDelta(),.05),T=clock.elapsedTime;
  if(state==='play')S.clock+=dt;
  const night=isNight();
  if(state==='play'&&night!==wasNight){wasNight=night;
-  if(night){if(role!=='guest'){S.night++;spawnT=4}msg('A noite chegou! '+ERAS[S.era].enemy.n+' se aproximam',3);beep(196,.4,'sawtooth',.05)}
+  if(night){if(role!=='guest'){S.night++;spawnT=4;sendState()}msg(role==='guest'?'A noite chegou! '+ERAS[S.era].enemy.n+' se aproximam':'Noite '+S.night+'! '+ERAS[S.era].enemy.n+' se aproximam'+(S.night>1?' — mais fortes':''),3);beep(196,.4,'sawtooth',.05)}
   else msg('Amanheceu! Os inimigos fugiram',2.5)}
  if(state==='play'&&me&&!uiOpen){
   if(keys.KeyQ)camYaw+=dt*2;if(keys.KeyE)camYaw-=dt*2}
@@ -843,6 +850,13 @@ function tick(){
   P.inv-=dt;me.root.visible=!(P.inv>0&&!P.dead&&Math.floor(T*16)%2);
   if(P.dead){P.deadT-=dt;if(P.deadT<=0)respawn()}
   else if(T-P.lastHurt>5&&P.hp<maxHp())P.hp=Math.min(maxHp(),P.hp+(night?2:6)*dt);
+  /* reviver o parceiro */
+  if(other&&other.dead&&partnerHere()){if(!downMsg){downMsg=true;msg((otherName||'Seu parceiro')+' caiu! Fique perto para reviver',3)}
+   const near=!P.dead&&Math.hypot(other.root.position.x-p.x,other.root.position.z-p.z)<1.8;revT=near?revT+dt:Math.max(0,revT-dt*2);
+   if(!revLb){revLb=makeLabel(256,64,2.2,.55);scene.add(revLb.sp)}revLb.sp.visible=true;revLb.sp.position.set(other.root.position.x,2,other.root.position.z);
+   const pc=Math.min(100,Math.round(revT/3*100)),txt=near?'Revivendo '+pc+'%':'Caído · fique perto';if(revLb.last!==txt){revLb.last=txt;drawLabel(revLb,txt,null,near?'#7dff6a':'#ff6a5a')}
+   if(revT>=3){revT=0;send({t:'rev'});other.dead=false;msg('Você reviveu '+(otherName||'o parceiro')+'!',2);beep(784,.2,'triangle',.05)}}
+  else{revT=0;downMsg=false;if(revLb)revLb.sp.visible=false}
   /* botões no chão */
   const onTile=(x,z)=>Math.abs(p.x-x)<1.1&&Math.abs(p.z-z)<1.1&&P.y<1;
   if(!uiOpen&&!P.dead){
@@ -911,7 +925,7 @@ function tick(){
 }
 addEventListener('pagehide',persist);setInterval(()=>{if(state==='play')persist()},5000);
 document.fonts&&document.fonts.ready.then(()=>{lastKey={};colShown=''});
-if(/debug/.test(location.hash))window.__g={get S(){return S},set S(v){S=v},get PL(){return PL},P,get me(){return me},enemies,gEn,get state(){return state},get uiOpen(){return uiOpen},pads,extPads,colPad,keys,doBuy,doExt,evolve,spawnEnemy,attack,jump,rebuildAll,openShop,openChest,trainForca,closeUI,get colliders(){return colliders},drops,get role(){return role}};
+if(/debug/.test(location.hash))window.__g={nightCap,nightGap,get other(){return other},get S(){return S},set S(v){S=v},get PL(){return PL},P,get me(){return me},enemies,gEn,get state(){return state},get uiOpen(){return uiOpen},pads,extPads,colPad,keys,doBuy,doExt,evolve,spawnEnemy,attack,jump,rebuildAll,openShop,openChest,trainForca,closeUI,get colliders(){return colliders},drops,get role(){return role}};
 const start=d=>{if(d&&d.PL){if(d.S)S=Object.assign(fresh(),d.S);PL=Object.assign(freshPL(),d.PL);myName=d.name||myName}camera.position.set(0,15,25);rebuildAll();wasNight=isNight();showMenu('');tick()};
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);
 }
