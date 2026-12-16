@@ -580,8 +580,14 @@ function doHit(){
  if(hit){beep(520,.05,'square',.04);shake=Math.max(shake,.1)}}
 function hurtMe(raw){if(P.dead||P.inv>0||!me)return;const d=Math.max(1,Math.round(raw*(1-ARMORS[PL.armor].d)));P.hp-=d;P.inv=.35;P.lastHurt=clock.elapsedTime;
  num(v4.copy(me.root.position).setY(2.8),'-'+d,'bad');beep(90,.15,'sawtooth',.06);shake=Math.max(shake,.2);const h=$('hurt');h.style.opacity=.7;setTimeout(()=>h.style.opacity=0,200);
- if(P.hp<=0){P.hp=0;P.dead=true;if(partnerHere()){P.deadT=30;msg('Você caiu! Seu parceiro pode te reviver',3)}else{P.deadT=4;msg('Você caiu! Voltando…',3)}}}
+ if(P.hp<=0){P.hp=0;P.dead=true;if(partnerHere()){P.deadT=1e9;msg('Você caiu! Espere seu parceiro te reviver',3)}else{P.deadT=4;msg('Você caiu! Voltando…',3)}}}
 const partnerHere=()=>!!(conn&&conn.open&&other);
+function wipeMsg(){const f=$('flash');f.style.transition='none';f.style.background='#600';f.style.opacity=.8;requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.transition='opacity 1.6s';f.style.opacity=0;setTimeout(()=>f.style.background='#fff',1700)}));
+ msg('Os dois caíram! A base voltou ao início da era',4);[392,330,262].forEach((f,i)=>setTimeout(()=>beep(f,.3,'sawtooth',.05),i*160))}
+function wipeEra(){
+ S.owned=[];S.cash=0;S.pending=0;S.gw={};S.gpend=0;S.night=0;S.clock=Math.floor(S.clock/CYC+1)*CYC+5;
+ enemies.forEach(removeEnemy);enemies.length=0;wasNight=false;rebuildAll();respawn();if(other)other.dead=false;
+ persist();sendState();send({t:'wipe'});wipeMsg()}
 function revived(){if(!P.dead||!me)return;P.dead=false;P.hp=Math.round(maxHp()/2);P.inv=2;P.lastHurt=clock.elapsedTime;me.body.rotation.x=0;me.body.position.y=1;msg('Você foi revivido!',2);[523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.15,'triangle',.05),i*90))}
 let revT=0,revLb=null,downMsg=false;
 function respawn(){P.dead=false;P.hp=maxHp();P.inv=2;me.root.position.set(SPAWN[0]+(role==='guest'?1.5:-1.5),0,SPAWN[1]);P.y=0;P.vy=0;me.body.rotation.x=0;me.body.position.y=1}
@@ -701,6 +707,7 @@ function wire(c,onOk){
    if(d.t==='spent'){const cb=waiting[d.rid];if(cb){delete waiting[d.rid];cb(!!d.ok)}}
    if(d.t==='hurt')hurtMe(+d.dmg||0);
    if(d.t==='rev')revived();
+   if(d.t==='wipe'){if(P.dead)respawn();if(other)other.dead=false;wasNight=isNight();wipeMsg()}
    if(d.t==='kill'){if(d.mine)num(v3.set(+d.x||0,2.4,+d.z||0),'+'+fmt(+d.v||0),'g');beep(110,.15,'square',.05)}
   }});
  c.on('close',()=>{if(role==='host'){msg((otherName||'Jogador 2')+' saiu',2.5);if(S.gpend){wAdd('g',S.gpend);S.gpend=0;persist()}removeOther();conn=null;otherName='';updRoom()}else if(role==='guest'){leave(false);showMenu('A conexão com o anfitrião caiu.')}})}
@@ -709,9 +716,9 @@ function applyState(ns,first){
  const n=Object.assign(fresh(),{cash:+ns.cash||0,pending:+ns.pending||0,era:clamp(ns.era|0,0,4),reb:ns.reb|0,night:ns.night|0,clock:+ns.clock||0,
   ext:{shop:ns.ext&&ns.ext.shop?1:0,chest:ns.ext&&ns.ext.chest?1:0,gym:ns.ext&&ns.ext.gym?1:0},
   owned:Array.isArray(ns.owned)?ns.owned.map(x=>x|0).filter(x=>x>=0&&x<SLOTS.length):[]});
- const eraChange=n.era!==S.era||n.reb!==S.reb,added=n.owned.filter(x=>!S.owned.includes(x)),extAdded=EXT.filter(x=>n.ext[x.k]&&!S.ext[x.k]).map(x=>x.k);
- const dc=Math.abs(n.clock-S.clock);S=n;if(dc<1.5&&!first)S.clock=lerp(S.clock,n.clock,.5);
- if(first||eraChange){rebuildAll();if(!first)evoFx()}else{added.forEach(id=>build(id,true));extAdded.forEach(k=>buildExt(k,true));refreshPads()}}
+ const eraChange=n.era!==S.era||n.reb!==S.reb||S.owned.some(x=>!n.owned.includes(x)),added=n.owned.filter(x=>!S.owned.includes(x)),extAdded=EXT.filter(x=>n.ext[x.k]&&!S.ext[x.k]).map(x=>x.k);
+ const dc=Math.abs(n.clock-S.clock),S0=S;S=n;if(dc<1.5&&!first)S.clock=lerp(S.clock,n.clock,.5);
+ if(first||eraChange){const evo=n.era!==S0.era||n.reb!==S0.reb;rebuildAll();if(!first&&evo)evoFx()}else{added.forEach(id=>build(id,true));extAdded.forEach(k=>buildExt(k,true));refreshPads()}}
 function spawnOther(){const h=makeHuman(scene,LOOKS[role==='host'?1:0]);dressEra(h,S.era);equip(h,0,0);other={h,root:h.root,tx:0,ty:0,tz:9,ta:0,mv:false,dead:false};
  otherLabel=makeLabel(256,64,2.2,.55);otherLabel.sp.position.y=2.9;h.root.add(otherLabel.sp);drawLabel(otherLabel,otherName||'Jogador 2',null,'#ffcc33')}
 function removeOther(){if(other){scene.remove(other.root);other=null}}
@@ -848,7 +855,8 @@ function tick(){
   if(P.atk>0){P.atk+=dt/.3;if(!P.hitDone&&P.atk>.4){P.hitDone=true;doHit()}if(P.atk>=1){P.atk=0;P.lastAtk=performance.now()/1000;if(P.queued){P.queued=false;attack()}}}
   animHuman(me,{mv:moving,air:!P.ground,atk:P.atk,combo:P.combo,dead:P.dead},dt,T);
   P.inv-=dt;me.root.visible=!(P.inv>0&&!P.dead&&Math.floor(T*16)%2);
-  if(P.dead){P.deadT-=dt;if(P.deadT<=0)respawn()}
+  if(P.dead){if(!partnerHere()&&P.deadT>4)P.deadT=4;P.deadT-=dt;if(P.deadT<=0)respawn()}
+  if(role==='host'&&P.dead&&other&&other.dead&&partnerHere())wipeEra()
   else if(T-P.lastHurt>5&&P.hp<maxHp())P.hp=Math.min(maxHp(),P.hp+(night?2:6)*dt);
   /* reviver o parceiro */
   if(other&&other.dead&&partnerHere()){if(!downMsg){downMsg=true;msg((otherName||'Seu parceiro')+' caiu! Fique perto para reviver',3)}
@@ -925,7 +933,7 @@ function tick(){
 }
 addEventListener('pagehide',persist);setInterval(()=>{if(state==='play')persist()},5000);
 document.fonts&&document.fonts.ready.then(()=>{lastKey={};colShown=''});
-if(/debug/.test(location.hash))window.__g={nightCap,nightGap,get other(){return other},get S(){return S},set S(v){S=v},get PL(){return PL},P,get me(){return me},enemies,gEn,get state(){return state},get uiOpen(){return uiOpen},pads,extPads,colPad,keys,doBuy,doExt,evolve,spawnEnemy,attack,jump,rebuildAll,openShop,openChest,trainForca,closeUI,get colliders(){return colliders},drops,get role(){return role}};
+if(/debug/.test(location.hash))window.__g={wipeEra,nightCap,nightGap,get other(){return other},get S(){return S},set S(v){S=v},get PL(){return PL},P,get me(){return me},enemies,gEn,get state(){return state},get uiOpen(){return uiOpen},pads,extPads,colPad,keys,doBuy,doExt,evolve,spawnEnemy,attack,jump,rebuildAll,openShop,openChest,trainForca,closeUI,get colliders(){return colliders},drops,get role(){return role}};
 const start=d=>{if(d&&d.PL){if(d.S)S=Object.assign(fresh(),d.S);PL=Object.assign(freshPL(),d.PL);myName=d.name||myName}camera.position.set(0,15,25);rebuildAll();wasNight=isNight();showMenu('');tick()};
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);
 }
